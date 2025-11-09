@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Public Sector Assistant</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { background: #f7f9fb; }
+    .chat-box { height: 360px; overflow-y: auto; background: #fff; border-radius: 12px; padding: 1rem; border: 1px solid #eaeaea; }
+    .bubble { padding: .6rem .9rem; border-radius: 10px; margin-bottom: .5rem; display: inline-block; max-width: 85%; }
+    .bubble.user { background: #e8f0fe; align-self: end; }
+    .bubble.bot { background: #f1f3f4; }
+    .score { font-size: .8rem; color: #6c757d; }
+    .card { border-radius: 14px; }
+  </style>
+</head>
+<body>
+<div class="container py-4">
+  <div class="row g-4">
+    <div class="col-lg-6">
+      <div class="card shadow-sm">
+        <div class="card-body">
+          <h5 class="card-title">Chat — Public Sector Virtual Assistant</h5>
+          <div id="chat" class="chat-box d-flex flex-column"></div>
+          <form id="chatForm" class="mt-3 d-flex gap-2">
+            <input id="msg" name="msg" class="form-control" placeholder="Ask about HR policies, IT support, events..." autocomplete="off">
+            <button class="btn btn-primary" type="submit">Send</button>
+          </form>
+          <p class="text-muted mt-2 small">Tip: Try “How to apply for leave?” or “How do I reset my password?”</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="card shadow-sm">
+        <div class="card-body">
+          <h5 class="card-title">Document Analysis</h5>
+          <form id="uploadForm" class="d-flex gap-2 align-items-center">
+            <input class="form-control" type="file" id="file" name="file" accept=".pdf,.docx,.txt">
+            <button class="btn btn-success" type="submit">Upload</button>
+          </form>
+          <div id="uploadResult" class="mt-2"></div>
+
+          <div id="analyzeSection" class="mt-3 d-none">
+            <div class="btn-group" role="group">
+              <button class="btn btn-outline-primary" id="summarizeBtn">Summarize</button>
+              <button class="btn btn-outline-secondary" id="keywordsBtn">Extract Keywords</button>
+            </div>
+            <div id="analysisOutput" class="mt-3"></div>
+          </div>
+        </div>
+      </div>
+      <div class="card shadow-sm mt-3">
+        <div class="card-body">
+          <h6 class="card-title">About this Demo</h6>
+          <p class="mb-2">This prototype uses TF‑IDF similarity for Q&A over a small FAQ base
+            and provides simple extractive summarization and TF‑IDF keyword extraction for uploaded documents (PDF, DOCX, TXT).</p>
+          <ul class="mb-0">
+            <li>No data is sent outside the app.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/axios@1.5.1/dist/axios.min.js"></script>
+<script>
+const chatBox = document.getElementById('chat');
+function addBubble(text, who='bot', score=null) {
+  const div = document.createElement('div');
+  div.className = 'bubble ' + (who === 'user' ? 'user align-self-end' : 'bot');
+  div.innerHTML = text + (score !== null ? `<div class="score">Match score: ${score}</div>` : '');
+  chatBox.appendChild(div);
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+document.getElementById('chatForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const input = document.getElementById('msg');
+  const text = input.value.trim();
+  if (!text) return;
+  addBubble(text, 'user');
+  input.value = '';
+  try {
+    const form = new FormData();
+    form.append('msg', text);
+    const res = await axios.post('/ask', form);
+    addBubble(res.data.response, 'bot', res.data.match_score);
+  } catch(err) {
+    addBubble('Something went wrong. Please try again.', 'bot');
+  }
+});
+
+// Upload & analyze
+const uploadForm = document.getElementById('uploadForm');
+const uploadResult = document.getElementById('uploadResult');
+const analyzeSection = document.getElementById('analyzeSection');
+const analysisOutput = document.getElementById('analysisOutput');
+let currentFilename = null;
+
+uploadForm.addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const fileInput = document.getElementById('file');
+  if (!fileInput.files.length) return;
+  const form = new FormData();
+  form.append('file', fileInput.files[0]);
+  try {
+    const res = await axios.post('/upload', form);
+    uploadResult.innerHTML = `<div class="alert alert-success">${res.data.message} — <strong>${res.data.filename}</strong></div>`;
+    currentFilename = res.data.filename;
+    analyzeSection.classList.remove('d-none');
+    analysisOutput.innerHTML = '';
+  } catch(err) {
+    uploadResult.innerHTML = `<div class="alert alert-danger">${err.response?.data?.error || 'Upload failed.'}</div>`;
+    analyzeSection.classList.add('d-none');
+    currentFilename = null;
+  }
+});
+
+document.getElementById('summarizeBtn').addEventListener('click', ()=> runAnalysis('summary'));
+document.getElementById('keywordsBtn').addEventListener('click', ()=> runAnalysis('keywords'));
+
+async function runAnalysis(mode){
+  if (!currentFilename) return;
+  analysisOutput.innerHTML = '<div class="text-muted">Processing...</div>';
+  const form = new FormData();
+  form.append('filename', currentFilename);
+  form.append('mode', mode);
+  try {
+    const res = await axios.post('/analyze', form);
+    if (mode === 'summary') {
+      analysisOutput.innerHTML = `<h6>Summary</h6><p>${res.data.summary}</p>`;
+    } else {
+      const items = res.data.results.map(r => `<li>${r.keyword} <span class="text-muted">(${r.score})</span></li>`).join('');
+      analysisOutput.innerHTML = `<h6>Top Keywords</h6><ol>${items}</ol>`;
+    }
+  } catch(err) {
+    analysisOutput.innerHTML = `<div class="alert alert-danger">${err.response?.data?.error || 'Analysis failed.'}</div>`;
+  }
+}
+</script>
+</body>
+</html>
